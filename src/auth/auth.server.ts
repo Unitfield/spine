@@ -922,6 +922,17 @@ function isLocalReturnPath(value: string): boolean {
   return true;
 }
 
+/** One cookie's raw value by its exact name (never a cookie whose name merely ends with it), or null. */
+function readCookieValue(cookies: string, name: string): string | null {
+  for (const part of cookies.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator <= 0 || part.slice(0, separator).trim() !== name) continue;
+    const value = part.slice(separator + 1).trim();
+    return value || null;
+  }
+  return null;
+}
+
 const LOGOUT_RETURN_URL_COOKIE = 'logout_return_url';
 
 /**
@@ -961,14 +972,15 @@ export function getAuthError(request: Request): AuthError | null {
   const descMatch = cookies.match(descRegex);
   const description = descMatch ? decodeURIComponent(descMatch[1]) : undefined;
 
-  // The page a failed sign-in started from (generic callback errors only); a local path or nothing.
-  const returnRegex = new RegExp(`${AUTH_ERROR_RETURN_COOKIE}=([^;]+)`);
-  const returnMatch = cookies.match(returnRegex);
+  // The page a failed sign-in started from (generic callback errors only, never access_denied); a local path or nothing.
+  // Read by the cookie's exact name and judged exactly as when it was written: same origin, never an auth-flow path.
+  const returnValue = error === 'access_denied' ? null : readCookieValue(cookies, AUTH_ERROR_RETURN_COOKIE);
   let returnUrl: string | undefined;
-  if (returnMatch) {
+  if (returnValue) {
     try {
-      const decoded = decodeURIComponent(returnMatch[1]);
-      returnUrl = isLocalReturnPath(decoded) ? decoded : undefined;
+      const decoded = decodeURIComponent(returnValue);
+      const local = isLocalReturnPath(decoded) ? sanitizeOAuthReturnUrl(decoded, request) : null;
+      returnUrl = local && isLocalReturnPath(local) ? local : undefined;
     } catch {
       returnUrl = undefined;
     }
@@ -1493,6 +1505,11 @@ export async function handleCallback(request: Request): Promise<Response> {
             { maxAge: 300 },
           ),
         );
+        // A return path left by an earlier failed sign-in never rides along with this refusal.
+        headers.append(
+          'Set-Cookie',
+          serializeTemporaryAuthCookie(AUTH_ERROR_RETURN_COOKIE, '', { maxAge: 0 }),
+        );
         // Use redirectUri to get the correct base URL with port
         // request.url.origin can lose the port in some cases
         const redirectUri = new URL(config.redirectUri);
@@ -1518,6 +1535,10 @@ export async function handleCallback(request: Request): Promise<Response> {
         appendOAuthStateCookieClear(headers, canClearStateCookie ? stateCookie.name : null);
         const recoveryHeaders = await discardOAuthRecoveryForRequest(request);
         appendHeadersPreservingSetCookie(headers, recoveryHeaders);
+        headers.append(
+          'Set-Cookie',
+          serializeTemporaryAuthCookie(AUTH_ERROR_RETURN_COOKIE, '', { maxAge: 0 }),
+        );
         // Use redirectUri to get correct base URL with port
         const redirectUri = new URL(config.redirectUri);
         const baseUrl = redirectUri.origin;

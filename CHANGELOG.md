@@ -12,6 +12,9 @@ All notable changes to this project will be documented in this file.
   transaction before it is deleted. It is kept in a short-lived, HttpOnly
   `<prefix>_auth_error_return` cookie that `clearAuthErrorHeaders` also clears.
   Only same-origin, non-auth-flow paths are kept; anything else leaves it unset.
+  On the way back the cookie is read by its exact name and judged by the same
+  rules, it is never returned with `access_denied`, and the `access_denied` and
+  `login_required` callbacks clear any return path an earlier failure left.
 
 ### Removed
 

@@ -864,6 +864,9 @@ describe('OAuth callback recovery contract', () => {
     expect(response.headers.getSetCookie()).toContain(
       'unitfield_oauth_state_id=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
     );
+    expect(response.headers.getSetCookie()).toContain(
+      'unitfield_auth_error_return=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
+    );
   });
 
   it('deletes state and omits untrusted descriptions for generic provider errors', async () => {
@@ -914,15 +917,30 @@ describe('OAuth callback recovery contract', () => {
     );
   });
 
-  it('never keeps a return path for access_denied', async () => {
+  it('never keeps a return path for access_denied, and clears one left by an earlier failed sign-in', async () => {
     mocks.getOAuthState.mockResolvedValue(validOAuthState());
     const response = await handleCallback(requestWithCallback('error=access_denied&state=expected-state'));
 
-    expect(response.headers.getSetCookie().join('\n')).not.toContain('auth_error_return');
+    const returnCookies = response.headers.getSetCookie().filter(cookie => cookie.startsWith('unitfield_auth_error_return='));
+    expect(returnCookies).toEqual(['unitfield_auth_error_return=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure']);
+  });
+
+  it('never reads a return path back with access_denied', () => {
+    const error = getAuthError(new Request('https://app.unitfield.com/', {
+      headers: { Cookie: `unitfield_auth_error=access_denied; unitfield_auth_error_return=${encodeURIComponent('/invitations?invitationId=abc')}` },
+    }));
+    expect(error).toEqual({ error: 'access_denied', description: undefined });
+  });
+
+  it('reads the return path only by its exact cookie name', () => {
+    const error = getAuthError(new Request('https://app.unitfield.com/', {
+      headers: { Cookie: `unitfield_auth_error=server_error; x_unitfield_auth_error_return=${encodeURIComponent('/planted')}` },
+    }));
+    expect(error).toEqual({ error: 'server_error', description: undefined });
   });
 
   it('reads only a local return path back and clears it with the other error cookies', () => {
-    for (const unsafe of ['//elsewhere.example', 'https://elsewhere.example/', '/\\elsewhere', '/a\nb']) {
+    for (const unsafe of ['//elsewhere.example', 'https://elsewhere.example/', '/\\elsewhere', '/a\nb', '/auth/login?returnUrl=%2F', '/auth/callback?code=x', '/auth/logout']) {
       const error = getAuthError(new Request('https://app.unitfield.com/', {
         headers: { Cookie: `unitfield_auth_error=server_error; unitfield_auth_error_return=${encodeURIComponent(unsafe)}` },
       }));
