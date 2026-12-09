@@ -93,7 +93,9 @@ vi.mock('openid-client', () => ({
 }));
 
 import {
+  clearAuthErrorHeaders,
   clearAuthServerCache,
+  getAuthError,
   handleBackChannelLogout,
   handleCallback,
   login,
@@ -877,6 +879,58 @@ describe('OAuth callback recovery contract', () => {
     expect(response.headers.getSetCookie().join('\n')).not.toContain(providerDescription);
     expect(response.headers.getSetCookie().join('\n')).not.toContain('auth_error_desc');
     expect(serializedLogCalls()).not.toContain(providerDescription);
+  });
+
+  it('keeps the transaction’s own local return path for the error screen after a generic provider error', async () => {
+    mocks.getOAuthState.mockResolvedValue(validOAuthState({ returnUrl: '/invitations?invitationId=abc' }));
+    const response = await handleCallback(requestWithCallback('error=server_error&state=expected-state'));
+
+    expect(response.headers.get('location')).toBe('https://app.unitfield.com');
+    expect(mocks.deleteOAuthState).toHaveBeenCalledWith('state-id', 'expected-state');
+    const returnCookie = response.headers.getSetCookie().find(cookie => cookie.startsWith('unitfield_auth_error_return='));
+    expect(returnCookie).toBe(
+      `unitfield_auth_error_return=${encodeURIComponent('/invitations?invitationId=abc')}; Path=/; HttpOnly; SameSite=Lax; Max-Age=300; Secure`,
+    );
+
+    const error = getAuthError(new Request('https://app.unitfield.com/', {
+      headers: { Cookie: `unitfield_auth_error=server_error; ${returnCookie!.split(';')[0]}` },
+    }));
+    expect(error).toEqual({ error: 'server_error', description: undefined, returnUrl: '/invitations?invitationId=abc' });
+  });
+
+  it.each([
+    ['another transaction', validOAuthState({ state: 'other-state' })],
+    ['an expired transaction', validOAuthState({ createdAt: Date.now() - 24 * 60 * 60 * 1000 })],
+    ['another origin', validOAuthState({ returnUrl: 'https://elsewhere.example/steal' })],
+    ['an auth-flow path', validOAuthState({ returnUrl: '/auth/callback?code=x' })],
+    ['no stored transaction', null],
+  ])('keeps no return path after a generic provider error for %s', async (_label, stored) => {
+    mocks.getOAuthState.mockResolvedValue(stored);
+    const response = await handleCallback(requestWithCallback('error=server_error&state=expected-state'));
+
+    expect(response.headers.get('location')).toBe('https://app.unitfield.com');
+    expect(response.headers.getSetCookie()).toContain(
+      'unitfield_auth_error_return=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
+    );
+  });
+
+  it('never keeps a return path for access_denied', async () => {
+    mocks.getOAuthState.mockResolvedValue(validOAuthState());
+    const response = await handleCallback(requestWithCallback('error=access_denied&state=expected-state'));
+
+    expect(response.headers.getSetCookie().join('\n')).not.toContain('auth_error_return');
+  });
+
+  it('reads only a local return path back and clears it with the other error cookies', () => {
+    for (const unsafe of ['//elsewhere.example', 'https://elsewhere.example/', '/\\elsewhere', '/a\nb']) {
+      const error = getAuthError(new Request('https://app.unitfield.com/', {
+        headers: { Cookie: `unitfield_auth_error=server_error; unitfield_auth_error_return=${encodeURIComponent(unsafe)}` },
+      }));
+      expect(error).toEqual({ error: 'server_error', description: undefined });
+    }
+    expect(clearAuthErrorHeaders().getSetCookie()).toContain(
+      'unitfield_auth_error_return=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
+    );
   });
 
   it('fails closed when provider-error state cleanup fails', async () => {

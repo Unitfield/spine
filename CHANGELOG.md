@@ -4,7 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-No unreleased changes.
+### Added
+
+- `getAuthError` now returns `returnUrl` after a generic OAuth callback error
+  (any error other than `access_denied` and `login_required`): the local path
+  the failed sign-in started from, read from the callback's own unexpired
+  transaction before it is deleted. It is kept in a short-lived, HttpOnly
+  `<prefix>_auth_error_return` cookie that `clearAuthErrorHeaders` also clears.
+  Only same-origin, non-auth-flow paths are kept; anything else leaves it unset.
+
+### Removed
+
+- Removed `create` from `LoginOptions.prompt`. Some OpenID providers reject it
+  as an unsupported prompt value and end the sign-in with an error; start a
+  registration through the provider's own hint parameters instead.
 
 ## [0.3.12] - 2026-11-05
 
