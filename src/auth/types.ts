@@ -217,8 +217,11 @@ export interface LoginOptions {
    * as local paths. Unsafe or malformed destinations fall back to `/`.
    */
   returnUrl?: string;
-  /** OAuth prompt parameter (none, login, consent, select_account, create) */
-  prompt?: 'none' | 'login' | 'consent' | 'select_account' | 'create';
+  /**
+   * OAuth prompt parameter (none, login, consent, select_account). `create` is not offered: some
+   * providers reject it as an unsupported prompt and end the sign-in with an error.
+   */
+  prompt?: 'none' | 'login' | 'consent' | 'select_account';
   /**
    * Additional authorization request parameters.
    *
@@ -263,4 +266,9 @@ export interface AuthError {
   error: string;
   /** Human-readable error description */
   description?: string;
+  /**
+   * Local path the failed sign-in started from, when a generic callback error came back for this
+   * browser's own unexpired transaction. Never set for `access_denied`.
+   */
+  returnUrl?: string;
 }
