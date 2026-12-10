@@ -1,4 +1,6 @@
 import { env as spineRuntimeEnv } from 'node:process';
+// Bounds the input before any regex runs (isAuthFlowPath trims trailing slashes).
+const MAX_RETURN_URL_LENGTH = 2048;
 const AUTH_FLOW_PATHS = new Set(['/auth/login', '/auth/callback', '/auth/logout']);
 
 function isAuthFlowPath(path: string): boolean {
@@ -51,7 +53,11 @@ export function sanitizeOAuthReturnUrl(
   returnUrl: string | null | undefined,
   request: Request,
 ): string | null {
-  if (!returnUrl || hasUnsafeEncodedAuthorityPrefix(returnUrl)) {
+  if (
+    !returnUrl ||
+    returnUrl.length > MAX_RETURN_URL_LENGTH ||
+    hasUnsafeEncodedAuthorityPrefix(returnUrl)
+  ) {
     return null;
   }
 
