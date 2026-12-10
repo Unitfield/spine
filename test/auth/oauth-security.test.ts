@@ -23,6 +23,15 @@ describe('OAuth return URL safety', () => {
     '/%5Cattacker.example/steal',
     'javascript:alert(1)',
     'dashboard',
+    '/x/..//host',
+    '/x/../\\host',
+    '/x/..\\\\host',
+    '/x/%2e%2e//host',
+    '/./\\host',
+    '/%2F%2Fhost',
+    '/%5Chost',
+    'https://evil',
+    '',
   ])('rejects external and authority-like destination %s', (returnUrl) => {
     expect(sanitizeOAuthReturnUrl(returnUrl, request)).toBeNull();
   });
@@ -34,6 +43,11 @@ describe('OAuth return URL safety', () => {
         request,
       ),
     ).toBe('/invitations/accept?token=invite%26token%25&next=%2Fdashboard#details');
+  });
+
+  it('keeps a normal path with query and hash', () => {
+    expect(sanitizeOAuthReturnUrl('/a?b#c', request)).toBe('/a?b#c');
+    expect(sanitizeOAuthReturnUrl('/a/./b/../c?d=1#e', request)).toBe('/a/c?d=1#e');
   });
 
   it('normalizes a same-origin absolute URL to a local path', () => {

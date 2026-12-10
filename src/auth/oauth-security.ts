@@ -67,6 +67,11 @@ export function sanitizeOAuthReturnUrl(
     }
 
     const safePath = `${candidateUrl.pathname}${candidateUrl.search}${candidateUrl.hash}`;
+    // Dot-segment collapsing can turn '/x/..//host' into '//host', which a
+    // browser reads as a protocol-relative URL. Check the normalized result.
+    if (!safePath.startsWith('/') || hasUnsafeEncodedAuthorityPrefix(safePath)) {
+      return null;
+    }
     return isAuthFlowPath(safePath) ? null : safePath;
   } catch {
     return null;
