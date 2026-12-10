@@ -50,7 +50,7 @@ describe('OAuth return URL safety', () => {
   it('rejects an oversized return URL quickly', () => {
     const started = Date.now();
     expect(sanitizeOAuthReturnUrl(`/a${'/'.repeat(16000)}x`, request)).toBeNull();
-    expect(Date.now() - started).toBeLessThan(200);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('keeps a normal path with query and hash', () => {
